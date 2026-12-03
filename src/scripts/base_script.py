@@ -313,13 +313,18 @@ class BaseScript(ABC):
                 "last_update": datetime.now().strftime("%Y-%m-%d")
             }
 
-            # Сохраняем
-            calendar_path = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-                "config", "calendar.json"
-            )
+            # Новый календарь загружается ещё в декабре, поэтому сохраняем и уходящий год:
+            # иначе праздничные дни конца декабря будут считаться рабочими
+            old_calendar = self.config_manager.load_calendar()
+            if old_calendar.get("year") == year - 1:
+                new_calendar["previous"] = {
+                    "year": old_calendar["year"],
+                    "days": old_calendar["days"]
+                }
 
-            with open(calendar_path, 'w', encoding='utf-8') as f:
+            # Сохраняем в рабочую папку конфигов (%APPDATA%), а не в папку установки:
+            # в Program Files у обычного пользователя нет прав на запись
+            with open(self.config_manager.calendar_path, 'w', encoding='utf-8') as f:
                 import json
                 json.dump(new_calendar, f, ensure_ascii=False, indent=2)
 
@@ -337,7 +342,7 @@ class BaseScript(ABC):
             error_msg = f"Ошибка при загрузке календаря на {year} год: {e}"
             logging.error(error_msg)
             self.send_telegram_notification(
-                f"⚠️ Ошибка обновления календаря!\n\n{error_msg}\n\nТребуется ручное обновление config/calendar.json",
+                f"⚠️ Ошибка обновления календаря!\n\n{error_msg}\n\nТребуется ручное обновление {self.config_manager.calendar_path}",
                 to_group=True
             )
             return False
@@ -358,6 +363,12 @@ class BaseScript(ABC):
         calendar_data = self.config_manager.load_calendar()
         year = calendar_data['year']
         days_string = calendar_data['days']
+
+        # В декабре основным уже может быть календарь следующего года
+        previous = calendar_data.get('previous')
+        if previous and previous['year'] == date.year:
+            year = previous['year']
+            days_string = previous['days']
 
         # Проверяем что дата в том же году что и календарь
         if date.year != year:
